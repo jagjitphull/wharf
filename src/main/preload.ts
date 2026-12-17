@@ -105,8 +105,8 @@ const api: WharfApi = {
     setZoomFactor: (zoom) => applyUiZoom(zoom),
   },
   clipboard: {
-    writeText: (text) => ipcRenderer.send(IPC.clipboard.writeText, text),
-    readText: () => ipcRenderer.invoke(IPC.clipboard.readText),
+    writeText: (text, selection) => ipcRenderer.send(IPC.clipboard.writeText, text, selection === true),
+    readText: (selection) => ipcRenderer.invoke(IPC.clipboard.readText, selection === true),
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke(IPC.shell.openExternal, url),
