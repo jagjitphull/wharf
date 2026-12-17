@@ -1,6 +1,12 @@
 import { accentFor, normalizeAccent } from "../../state/accentColors";
 import { ACCENT_PRESETS, useThemeStore, type ThemeMode } from "../../state/themeStore";
-import { FONT_FAMILY_PRESETS, MAX_FONT_SIZE, MIN_FONT_SIZE, useTerminalPrefsStore } from "../../state/terminalPrefsStore";
+import {
+  FONT_FAMILY_PRESETS,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
+  useTerminalPrefsStore,
+  type RightClickAction,
+} from "../../state/terminalPrefsStore";
 import { MAX_UI_ZOOM, MIN_UI_ZOOM, useUiPrefsStore, type Density, type TabLayout } from "../../state/uiPrefsStore";
 import { TERMINAL_THEME_PRESETS } from "../../state/terminalThemes";
 import { useRestoreTabsPrefsStore } from "../../state/restoreTabsPrefsStore";
@@ -34,6 +40,12 @@ const DENSITIES: { density: Density; label: string }[] = [
   { density: "compact", label: "Compact" },
 ];
 
+const RIGHT_CLICK_OPTIONS: { action: RightClickAction; label: string }[] = [
+  { action: "menu", label: "Open the menu" },
+  { action: "paste", label: "Paste" },
+  { action: "copy-or-paste", label: "Copy the selection, or paste" },
+];
+
 const TAB_LAYOUTS: { layout: TabLayout; label: string }[] = [
   { layout: "top", label: "Top" },
   { layout: "side", label: "Side" },
@@ -41,8 +53,19 @@ const TAB_LAYOUTS: { layout: TabLayout; label: string }[] = [
 
 export function Settings({ onOpenShortcuts }: { onOpenShortcuts: () => void }) {
   const { mode, resolved, accent, setMode, setAccent } = useThemeStore();
-  const { fontSize, fontFamily, terminalThemeId, increaseFontSize, decreaseFontSize, setFontFamily, setTerminalThemeId } =
-    useTerminalPrefsStore();
+  const {
+    fontSize,
+    fontFamily,
+    terminalThemeId,
+    rightClickAction,
+    middleClickPaste,
+    increaseFontSize,
+    decreaseFontSize,
+    setFontFamily,
+    setTerminalThemeId,
+    setRightClickAction,
+    setMiddleClickPaste,
+  } = useTerminalPrefsStore();
   const { uiZoom, setUiZoom, increaseUiZoom, decreaseUiZoom, resetUiZoom, density, setDensity, tabLayout, setTabLayout } =
     useUiPrefsStore();
   const { enabled: restoreTabsEnabled, setEnabled: setRestoreTabsEnabled } = useRestoreTabsPrefsStore();
@@ -173,6 +196,34 @@ export function Settings({ onOpenShortcuts }: { onOpenShortcuts: () => void }) {
 
         <p className="hint">
           <code>Ctrl/Cmd +</code>/<code>−</code> to resize on the fly, <code>Ctrl/Cmd 0</code> to reset · applies to every open terminal.
+        </p>
+
+        <div className="appearance-row">
+          <span className="appearance-label">Right-click</span>
+          <select
+            className="font-family-select"
+            value={rightClickAction}
+            onChange={(e) => setRightClickAction(e.target.value as RightClickAction)}
+          >
+            {RIGHT_CLICK_OPTIONS.map((o) => (
+              <option key={o.action} value={o.action}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="appearance-row">
+          <span className="appearance-label">Middle-click</span>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={middleClickPaste} onChange={(e) => setMiddleClickPaste(e.target.checked)} />
+            Paste
+          </label>
+        </div>
+
+        <p className="hint">
+          Hold <code>Shift</code> and right-click for the menu in any mode. On Linux, middle-click pastes whatever you last selected, as in
+          other terminals. Programs that use the mouse themselves (vim, tmux…) get the clicks instead unless you hold <code>Shift</code>.
         </p>
 
         <div className="appearance-row column">

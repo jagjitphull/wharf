@@ -8,6 +8,7 @@ import { wharf } from "../../api/wharf";
 import { useThemeStore } from "../../state/themeStore";
 import { useUiPrefsStore } from "../../state/uiPrefsStore";
 import { useTerminalPrefsStore } from "../../state/terminalPrefsStore";
+import { middleClickPastes, rightClickOutcome } from "./mouseActions";
 import { resolveXtermTheme } from "../../state/terminalThemes";
 import { flattenPanes, useAppStore } from "../../state/store";
 import { useKeywordHighlightStore } from "../../state/keywordHighlightStore";
@@ -80,6 +81,17 @@ function isScrolledToBottom(container: HTMLElement): boolean {
   const viewport = container.querySelector<HTMLElement>(".xterm-viewport");
   if (!viewport) return true;
   return viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2;
+}
+
+/** Whether a full-screen program (vim, tmux, htop…) has asked the terminal to report mouse events to it. */
+function mouseCaptured(term: XTerm): boolean {
+  return term.modes.mouseTrackingMode !== "none";
+}
+
+/** Types the clipboard into the terminal; `primary` prefers the Linux primary selection (what middle-click pastes). */
+async function pasteFromClipboard(term: XTerm, primary: boolean): Promise<void> {
+  const text = await wharf.clipboard.readText(primary);
+  if (text) term.paste(text);
 }
 
 export function TerminalView({ sessionId, visible, themeOverrideId, logPath, tabId }: Props) {
@@ -238,6 +250,48 @@ export function TerminalView({ sessionId, visible, themeOverrideId, logPath, tab
     // the only guard against handing arbitrary terminal output to the OS.
     term.loadAddon(new WebLinksAddon((_event, uri) => void wharf.shell.openExternal(uri)));
     term.open(el);
+
+    // Middle-click pastes (on Linux, the primary selection, which selecting text fills, like other
+    // terminals; elsewhere the clipboard). A program that reports the mouse itself (vim, tmux…) gets the
+    // click instead. Chromium on Linux also pastes the primary selection into the focused input by itself on
+    // a middle-click, so when Wharf isn't the one pasting, that default is cancelled too, or "off" wouldn't be.
+    const middleClickPlan = (e: MouseEvent): "paste" | "block" | "leave" => {
+      const appCapturesMouse = mouseCaptured(term);
+      if (middleClickPastes({ enabled: useTerminalPrefsStore.getState().middleClickPaste, shiftKey: e.shiftKey, appCapturesMouse }))
+        return "paste";
+      return appCapturesMouse && !e.shiftKey ? "leave" : "block";
+    };
+    const onMiddleDown = (e: MouseEvent) => {
+      if (e.button !== 1) return;
+      const plan = middleClickPlan(e);
+      if (plan === "leave") return;
+      e.preventDefault(); // no autoscroll cursor, and no browser-level paste of its own
+      if (plan === "paste") e.stopPropagation(); // xterm would otherwise send it on to a mouse-reporting program
+    };
+    const onMiddleUp = (e: MouseEvent) => {
+      if (e.button !== 1) return;
+      const plan = middleClickPlan(e);
+      if (plan === "leave") return;
+      e.preventDefault();
+      if (plan !== "paste") return;
+      e.stopPropagation();
+      void pasteFromClipboard(term, true);
+    };
+    el.addEventListener("mousedown", onMiddleDown, true);
+    el.addEventListener("mouseup", onMiddleUp, true);
+
+    // Fill the primary selection as text is selected, so a middle-click in this or another terminal can paste it.
+    let selectionTimer: ReturnType<typeof setTimeout> | undefined;
+    const selectionDisposable =
+      wharf.window.platform === "linux"
+        ? term.onSelectionChange(() => {
+            clearTimeout(selectionTimer);
+            selectionTimer = setTimeout(() => {
+              const text = term.getSelection();
+              if (text) wharf.clipboard.writeText(text, true);
+            }, 150);
+          })
+        : null;
     fitRef.current = fit;
     fit.fit();
     wharf.ssh.resize(sessionId, term.cols, term.rows);
@@ -558,6 +612,10 @@ export function TerminalView({ sessionId, visible, themeOverrideId, logPath, tab
       offReconnecting();
       offReconnected();
       dataDisposable.dispose();
+      el.removeEventListener("mousedown", onMiddleDown, true);
+      el.removeEventListener("mouseup", onMiddleUp, true);
+      clearTimeout(selectionTimer);
+      selectionDisposable?.dispose();
       oscDisposable.dispose();
       blockDecorator.dispose();
       resizeObserver.disconnect();
@@ -675,6 +733,25 @@ export function TerminalView({ sessionId, visible, themeOverrideId, logPath, tab
     const term = termRef.current;
     if (!term) return;
     const selection = term.getSelection();
+    const outcome = rightClickOutcome(useTerminalPrefsStore.getState().rightClickAction, {
+      hasSelection: !!selection,
+      shiftKey: e.shiftKey,
+      appCapturesMouse: mouseCaptured(term),
+    });
+    if (outcome === "ignore") {
+      e.preventDefault();
+      return;
+    }
+    if (outcome !== "menu") {
+      e.preventDefault();
+      if (outcome === "copy") {
+        wharf.clipboard.writeText(selection);
+        term.clearSelection();
+      } else {
+        void pasteFromClipboard(term, false);
+      }
+      return;
+    }
     openMenu(e, [
       {
         label: "Copy",
@@ -683,10 +760,7 @@ export function TerminalView({ sessionId, visible, themeOverrideId, logPath, tab
       },
       {
         label: "Paste",
-        onClick: async () => {
-          const text = await wharf.clipboard.readText();
-          if (text) term.paste(text);
-        },
+        onClick: () => pasteFromClipboard(term, false),
       },
       { separator: true },
       { label: "Find…", onClick: () => setSearchOpen(true) },

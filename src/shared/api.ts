@@ -151,8 +151,10 @@ export interface WharfApi {
     setZoomFactor(zoom: number): void;
   };
   clipboard: {
-    writeText(text: string): void;
-    readText(): Promise<string>;
+    /** `selection` targets the X11/Wayland primary selection on Linux (what middle-click pastes); elsewhere it is ignored. */
+    writeText(text: string, selection?: boolean): void;
+    /** `selection` reads the primary selection on Linux, falling back to the regular clipboard if it is empty; elsewhere it is ignored. */
+    readText(selection?: boolean): Promise<string>;
   };
   shell: {
     openExternal(url: string): Promise<void>;
