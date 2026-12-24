@@ -162,6 +162,14 @@ export async function launch({ exe, shotsDir, profile, home, env = {} }) {
       await until(() => q(".context-menu"), 3000, 50);
       return r;
     },
+    /** A real mouse click (`button` "left" | "middle" | "right", `modifiers` as CDP's bitmask: 8 is Shift) at the middle of the first match. */
+    async mouseClick(selector, button = "left", modifiers = 0) {
+      const r = await evJson(
+        `(() => { const el = document.querySelector(${JSON.stringify(selector)}); const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`,
+      );
+      await send("Input.dispatchMouseEvent", { type: "mousePressed", x: r.x, y: r.y, button, clickCount: 1, modifiers });
+      await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: r.x, y: r.y, button, clickCount: 1, modifiers });
+    },
     /** Opens a local bash shell tab through the title bar's + menu and focuses its terminal. */
     async newLocalShell() {
       const before = await ev(`document.querySelectorAll('.tab-strip .tab').length`);
