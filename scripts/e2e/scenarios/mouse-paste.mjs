@@ -36,7 +36,14 @@ export async function run(t, start) {
   await app.mouseClick(pane, "right");
   await app.until(menuOpen, 3000, 50);
   t.ok("right-click opens the menu by default", !!(await menuOpen()));
-  await app.mouseClick(".title-bar", "left"); // clicking away closes it
+  await app.sleep(400); // the menu listens for outside clicks from the next tick, which a slow render can push past a fast click
+  // Click away to close it: in the pane's top-left corner, since the title bar is a window-drag region and
+  // never receives clicks (and the menu itself opens at the pane's centre).
+  const corner = await app.evJson(
+    `(() => { const b = document.querySelector(${JSON.stringify(pane)}).getBoundingClientRect(); return { x: b.x + 6, y: b.y + 6 }; })()`,
+  );
+  await app.send("Input.dispatchMouseEvent", { type: "mousePressed", x: corner.x, y: corner.y, button: "left", clickCount: 1 });
+  await app.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: corner.x, y: corner.y, button: "left", clickCount: 1 });
   await app.sleep(200);
   t.ok("…and clicking away closes it", !(await menuOpen()));
   await app.ev(`document.querySelector('.tab-pane-container[style*="flex"] .xterm-helper-textarea')?.focus()`);
